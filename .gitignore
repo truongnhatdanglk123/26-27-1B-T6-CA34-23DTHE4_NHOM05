@@ -1,0 +1,30 @@
+# Compiled Java class files & build outputs
+bin/
+out/
+target/
+build/
+*.class
+*.jar
+*.war
+*.ear
+*.zip
+sources.txt
+
+# IDE & Editor configs
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# Runtime generated data (logs, saved emails, exported reports, local settings)
+logs/
+mailbox/
+mailbox_test/
+reports/
+massmailer-client.properties
+
+# OS generated files
+.DS_Store
+Thumbs.db
