@@ -77,10 +77,9 @@ Yêu cầu: đã cài đặt JDK 17 trở lên (hiện máy đang có JDK 22).
 
 | MSSV | Họ và Tên | Công việc đã thực hiện | Merge Requests |
 | :--- | :--- | :--- | :--- |
-| `2380600497` | Trương Nhật Đăng | Khởi tạo dự án, cấu trúc SMTP Client (`SmtpClient`, TLS/STARTTLS, AUTH) & MIME | *(cập nhật sau khi merge)* |
-| `<MSSV_2>` | `<Họ và Tên 2>` | Xây dựng Local Mock SMTP Server (`MockSmtpServer`, Rate Limit 421/450/451) | `#2, #5` |
-| `<MSSV_3>` | `<Họ và Tên 3>` | Hàng đợi 2 tầng (`MailQueue`), `TokenBucket`, Kiểm soát tắc nghẽn AIMD (`CongestionController`, `MailEngine`) | `#3, #6` |
-| `<MSSV_4>` | `<Họ và Tên 4>` | Giao diện Swing (`ClientGUI`, `ServerGUI`, `RateChartPanel`), Import CSV/XLSX & Xuất báo cáo | `#7, #8` |
-
-*(Cập nhật đầy đủ MSSV, Họ tên và số PR/MR thực tế trước khi nộp đồ án)*
+| `2380600497` | Trương Nhật Đăng *(Nhóm trưởng)* | Khởi tạo dự án, SMTP Client (`SmtpClient`, TLS/STARTTLS, AUTH), StressTest & tích hợp | `#1` *(đang mở)* |
+| `2380601449` | Nguyễn Trọng Nghĩa | Local Mock SMTP Server (Rate Limit `421/450/451`) & Giao diện Server (`ServerGUI`) | *(đang thực hiện)* |
+| `2380614694` | Nguyễn Kim Trung Nguyên | Bộ định dạng MIME UTF-8/HTML/Đính kèm, Model, Import CSV/XLSX & Export báo cáo | *(đang thực hiện)* |
+| `2380601907` | Trần Thọ Sáng | Hàng đợi 2 tầng (FIFO/Retry), `TokenBucket`, AIMD `CongestionController` & `MailEngine` | *(đang thực hiện)* |
+| `2380602551` | Hồ Thái Vinh | Biểu đồ tốc độ thời gian thực Java2D (`RateChartPanel`), bảng trạng thái & `ClientGUI` | *(đang thực hiện)* |
 
