@@ -3,12 +3,19 @@ package massmailer.ui;
 import massmailer.model.EmailJob;
 import massmailer.model.JobStatus;
 
+import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.JTable;
+import javax.swing.SwingConstants;
+import javax.swing.border.EmptyBorder;
 import javax.swing.table.AbstractTableModel;
-import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.TableCellRenderer;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Font;
+import java.awt.FlowLayout;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
@@ -86,40 +93,67 @@ public class JobTableModel extends AbstractTableModel {
         };
     }
 
-    /** Tô màu cột trạng thái. */
-    public static class StatusRenderer extends DefaultTableCellRenderer {
+    /** Hiển thị trạng thái dạng viên thuốc bo tròn (pill badge) tinh tế. */
+    public static class StatusRenderer extends JPanel implements TableCellRenderer {
+        private final JLabel badge;
+        private Color pillBg = Theme.NEUTRAL_SOFT;
+
+        public StatusRenderer() {
+            super(new FlowLayout(FlowLayout.CENTER, 0, 4));
+            setOpaque(true);
+            badge = new JLabel("", SwingConstants.CENTER) {
+                @Override
+                protected void paintComponent(Graphics g0) {
+                    Graphics2D g = (Graphics2D) g0.create();
+                    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g.setColor(pillBg);
+                    g.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+                    g.dispose();
+                    super.paintComponent(g0);
+                }
+            };
+            badge.setOpaque(false);
+            badge.setFont(Theme.FONT_SMALL_BOLD);
+            badge.setBorder(new EmptyBorder(3, 10, 3, 10));
+            add(badge);
+        }
+
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected,
                                                        boolean hasFocus, int row, int column) {
-            Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
-            if (value instanceof JobStatus s) {
-                c.setFont(c.getFont().deriveFont(Font.BOLD));
-                if (!isSelected) {
-                    c.setBackground(background(s));
-                    c.setForeground(foreground(s));
-                }
+            if (isSelected) {
+                setBackground(table.getSelectionBackground());
+            } else {
+                setBackground(row % 2 == 0 ? Color.WHITE : Theme.BG_SUBTLE);
             }
-            return c;
+            if (value instanceof JobStatus s) {
+                badge.setText(s.label());
+                badge.setForeground(foreground(s));
+                pillBg = background(s);
+            } else {
+                badge.setText("");
+            }
+            return this;
         }
     }
 
     public static Color foreground(JobStatus s) {
         return switch (s) {
-            case PENDING -> new Color(97, 97, 97);
-            case SENDING -> new Color(21, 101, 192);
-            case SUCCESS -> new Color(46, 125, 50);
-            case DEFERRED -> new Color(230, 81, 0);
-            case FAILED -> new Color(198, 40, 40);
+            case PENDING -> Theme.TEXT_SECONDARY;
+            case SENDING -> Theme.PRIMARY_HOVER;
+            case SUCCESS -> Theme.SUCCESS_HOVER;
+            case DEFERRED -> Theme.WARNING_HOVER;
+            case FAILED -> Theme.DANGER;
         };
     }
 
     public static Color background(JobStatus s) {
         return switch (s) {
-            case PENDING -> new Color(245, 245, 245);
-            case SENDING -> new Color(227, 242, 253);
-            case SUCCESS -> new Color(232, 245, 233);
-            case DEFERRED -> new Color(255, 243, 224);
-            case FAILED -> new Color(255, 235, 238);
+            case PENDING -> Theme.NEUTRAL_SOFT;
+            case SENDING -> Theme.PRIMARY_SOFT;
+            case SUCCESS -> Theme.SUCCESS_SOFT;
+            case DEFERRED -> Theme.WARNING_SOFT;
+            case FAILED -> Theme.DANGER_SOFT;
         };
     }
 }

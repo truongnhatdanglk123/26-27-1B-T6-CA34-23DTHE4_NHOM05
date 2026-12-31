@@ -1,27 +1,31 @@
 package massmailer.ui;
 
-import javax.swing.BorderFactory;
 import javax.swing.JPanel;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
+import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.Stroke;
+import java.awt.geom.Path2D;
 
 /**
- * Biểu đồ đường thời gian thực (tự vẽ bằng Java2D, không cần thư viện ngoài).
- * Hai đường giá trị (A: tốc độ thực tế, B: ngưỡng) + cột đỏ biểu diễn số lỗi mỗi giây.
+ * Biểu đồ đường thời gian thực hiện đại (thuần Java2D):
+ * đường tốc độ thực tế có tô bóng gradient, đường ngưỡng nét đứt và cột lỗi bo góc.
  */
 public class RateChartPanel extends JPanel {
 
     private static final int CAPACITY = 180; // 3 phút, mỗi mẫu 1 giây
-    private static final Color COLOR_A = new Color(33, 150, 243);
-    private static final Color COLOR_B = new Color(255, 152, 0);
-    private static final Color COLOR_ERR = new Color(229, 57, 53, 170);
+    private static final Color COLOR_A = Theme.PRIMARY;
+    private static final Color COLOR_A_FILL_TOP = new Color(37, 99, 235, 58);
+    private static final Color COLOR_A_FILL_BOT = new Color(37, 99, 235, 4);
+    private static final Color COLOR_B = Theme.WARNING;
+    private static final Color COLOR_ERR = new Color(239, 68, 68, 175);
+    private static final Color GRID = new Color(241, 245, 249);
 
     private final String title;
     private final String nameA;
@@ -32,16 +36,15 @@ public class RateChartPanel extends JPanel {
     private final double[] b = new double[CAPACITY];
     private final int[] err = new int[CAPACITY];
     private int size;
-    private int head; // vị trí ghi tiếp theo (vòng tròn)
+    private int head;
 
     public RateChartPanel(String title, String nameA, String nameB, String nameErr) {
         this.title = title;
         this.nameA = nameA;
         this.nameB = nameB;
         this.nameErr = nameErr;
-        setBackground(Color.WHITE);
-        setPreferredSize(new Dimension(600, 230));
-        setBorder(BorderFactory.createLineBorder(new Color(220, 220, 220)));
+        setOpaque(false);
+        setPreferredSize(new Dimension(600, 235));
     }
 
     public synchronized void addSample(double valueA, double valueB, int errors) {
@@ -61,7 +64,7 @@ public class RateChartPanel extends JPanel {
         repaint();
     }
 
-    private int index(int i) { // i = 0 là mẫu cũ nhất
+    private int index(int i) {
         return (head - size + i + CAPACITY) % CAPACITY;
     }
 
@@ -72,10 +75,17 @@ public class RateChartPanel extends JPanel {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 
-        int left = 55, right = 15, top = 30, bottom = 28;
-        int w = getWidth() - left - right;
-        int h = getHeight() - top - bottom;
-        if (w < 50 || h < 40) {
+        int pw = getWidth(), ph = getHeight();
+        // Nền thẻ bo góc
+        g.setColor(Theme.BG_CARD);
+        g.fillRoundRect(0, 0, pw - 1, ph - 1, 12, 12);
+        g.setColor(Theme.BORDER);
+        g.drawRoundRect(0, 0, pw - 1, ph - 1, 12, 12);
+
+        int left = 56, right = 18, top = 40, bottom = 30;
+        int w = pw - left - right;
+        int h = ph - top - bottom;
+        if (w < 60 || h < 50) {
             g.dispose();
             return;
         }
@@ -89,98 +99,135 @@ public class RateChartPanel extends JPanel {
         }
         max = niceCeil(max * 1.15);
 
-        // tiêu đề
-        g.setFont(getFont().deriveFont(Font.BOLD, 13f));
-        g.setColor(new Color(50, 50, 50));
-        g.drawString(title, left, 18);
+        // Tiêu đề + giá trị trực tiếp
+        g.setFont(Theme.FONT_SECTION);
+        g.setColor(Theme.TEXT_PRIMARY);
+        g.drawString(title, 16, 25);
 
-        // lưới + nhãn trục Y
-        g.setFont(getFont().deriveFont(11f));
+        // Chú thích góc phải
+        g.setFont(new Font(Theme.FONT_FAMILY, Font.PLAIN, 11));
+        int lx = pw - 16;
+        lx = legend(g, lx, COLOR_ERR, nameErr + (size > 0 ? " (max " + maxErr + ")" : ""), true);
+        lx = legend(g, lx, COLOR_B, nameB, false);
+        legend(g, lx, COLOR_A, nameA, false);
+
+        // Lưới ngang + trục Y
         FontMetrics fm = g.getFontMetrics();
-        for (int i = 0; i <= 5; i++) {
-            int y = top + h - (int) (h * i / 5.0);
-            g.setColor(new Color(235, 235, 235));
+        for (int i = 0; i <= 4; i++) {
+            int y = top + h - (int) (h * i / 4.0);
+            g.setColor(i == 0 ? Theme.BORDER : GRID);
             g.drawLine(left, y, left + w, y);
-            g.setColor(Color.GRAY);
-            String lbl = String.format("%.0f", max * i / 5);
-            g.drawString(lbl, left - 6 - fm.stringWidth(lbl), y + 4);
+            g.setColor(Theme.TEXT_MUTED);
+            String lbl = String.format("%.0f", max * i / 4.0);
+            g.drawString(lbl, left - 8 - fm.stringWidth(lbl), y + 4);
         }
-        // trục X (giây)
+
+        // Lưới dọc + trục X
         for (int s = 0; s <= CAPACITY; s += 30) {
             int x = left + (int) (w * s / (double) (CAPACITY - 1));
-            g.setColor(new Color(235, 235, 235));
+            g.setColor(GRID);
             g.drawLine(x, top, x, top + h);
-            g.setColor(Color.GRAY);
-            String lbl = "-" + (CAPACITY - s) + "s";
-            if (s == CAPACITY) {
-                lbl = "bây giờ";
-            }
-            g.drawString(lbl, Math.min(x - fm.stringWidth(lbl) / 2, left + w - fm.stringWidth(lbl)), top + h + 16);
+            g.setColor(Theme.TEXT_MUTED);
+            String lbl = (s == CAPACITY) ? "hiện tại" : ("-" + (CAPACITY - s) + "s");
+            int tx = Math.max(left, Math.min(x - fm.stringWidth(lbl) / 2, left + w - fm.stringWidth(lbl)));
+            g.drawString(lbl, tx, top + h + 17);
         }
-        g.setColor(Color.LIGHT_GRAY);
-        g.drawRect(left, top, w, h);
+
+        if (size == 0) {
+            g.setFont(Theme.FONT_LABEL);
+            g.setColor(Theme.TEXT_MUTED);
+            String hint = "Chưa có dữ liệu — bấm Bắt đầu để theo dõi biểu đồ thời gian thực";
+            g.drawString(hint, left + (w - g.getFontMetrics().stringWidth(hint)) / 2, top + h / 2);
+            g.dispose();
+            return;
+        }
 
         double dx = w / (double) (CAPACITY - 1);
         int offset = CAPACITY - size;
 
-        // cột lỗi (dùng 30% chiều cao dưới cùng, thang riêng)
+        // Cột lỗi bo nhẹ
         g.setColor(COLOR_ERR);
-        int barW = Math.max(2, (int) dx - 1);
+        int barW = Math.max(3, (int) dx - 1);
         for (int i = 0; i < size; i++) {
             int e = err[index(i)];
             if (e > 0) {
-                int bh = Math.max(3, (int) (h * 0.3 * e / maxErr));
+                int bh = Math.max(4, (int) (h * 0.32 * e / maxErr));
                 int x = left + (int) ((offset + i) * dx) - barW / 2;
-                g.fillRect(x, top + h - bh, barW, bh);
+                g.fillRoundRect(x, top + h - bh, barW, bh, 3, 3);
             }
         }
 
-        // đường B (nét đứt)
+        // Vùng tô gradient dưới đường A
+        if (size >= 2) {
+            Path2D.Double area = new Path2D.Double();
+            double firstX = left + offset * dx;
+            area.moveTo(firstX, top + h);
+            for (int i = 0; i < size; i++) {
+                double x = left + (offset + i) * dx;
+                double y = top + h - (h * a[index(i)] / max);
+                area.lineTo(x, y);
+            }
+            double lastX = left + (offset + size - 1) * dx;
+            area.lineTo(lastX, top + h);
+            area.closePath();
+            g.setPaint(new GradientPaint(0, top, COLOR_A_FILL_TOP, 0, top + h, COLOR_A_FILL_BOT));
+            g.fill(area);
+        }
+
         Stroke old = g.getStroke();
+        // Đường B (ngưỡng, nét đứt)
         g.setStroke(new BasicStroke(2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1f, new float[]{6f, 4f}, 0f));
         g.setColor(COLOR_B);
         drawSeries(g, b, left, top, h, dx, offset, max);
-        // đường A
-        g.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+
+        // Đường A (tốc độ thực tế)
+        g.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.setColor(COLOR_A);
         drawSeries(g, a, left, top, h, dx, offset, max);
         g.setStroke(old);
 
-        // chú thích
-        int lx = left + w - 10;
-        lx = legend(g, lx, COLOR_ERR, nameErr + " (max " + maxErr + ")", true);
-        lx = legend(g, lx, COLOR_B, nameB, false);
-        legend(g, lx, COLOR_A, nameA, false);
+        // Điểm chấm đầu mút hiện tại của đường A
+        int lastIdx = index(size - 1);
+        int lxDot = left + (int) ((offset + size - 1) * dx);
+        int lyDot = top + h - (int) (h * a[lastIdx] / max);
+        g.setColor(Color.WHITE);
+        g.fillOval(lxDot - 5, lyDot - 5, 10, 10);
+        g.setColor(COLOR_A);
+        g.fillOval(lxDot - 3, lyDot - 3, 6, 6);
+
         g.dispose();
     }
 
     private void drawSeries(Graphics2D g, double[] data, int left, int top, int h, double dx, int offset, double max) {
-        int px = -1, py = -1;
-        for (int i = 0; i < size; i++) {
-            int x = left + (int) ((offset + i) * dx);
-            int y = top + h - (int) (h * data[index(i)] / max);
-            if (px >= 0) {
-                g.drawLine(px, py, x, y);
-            }
-            px = x;
-            py = y;
+        if (size < 2) {
+            return;
         }
+        Path2D.Double path = new Path2D.Double();
+        for (int i = 0; i < size; i++) {
+            double x = left + (offset + i) * dx;
+            double y = top + h - (h * data[index(i)] / max);
+            if (i == 0) {
+                path.moveTo(x, y);
+            } else {
+                path.lineTo(x, y);
+            }
+        }
+        g.draw(path);
     }
 
-    /** Vẽ một mục chú thích từ phải sang trái, trả về toạ độ x kế tiếp. */
     private int legend(Graphics2D g, int rightX, Color c, String text, boolean box) {
         FontMetrics fm = g.getFontMetrics();
         int tw = fm.stringWidth(text);
         int x = rightX - tw;
-        g.setColor(new Color(60, 60, 60));
-        g.drawString(text, x, 18);
+        g.setColor(Theme.TEXT_SECONDARY);
+        g.drawString(text, x, 24);
         g.setColor(c);
         if (box) {
-            g.fillRect(x - 14, 9, 10, 10);
+            g.fillRoundRect(x - 14, 15, 9, 9, 3, 3);
         } else {
-            g.fillRect(x - 18, 13, 14, 3);
+            g.fillRoundRect(x - 18, 19, 13, 3, 2, 2);
         }
-        return x - 32;
+        return x - 28;
     }
 
     private static double niceCeil(double v) {

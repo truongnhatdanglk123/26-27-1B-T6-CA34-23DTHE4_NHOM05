@@ -4,7 +4,7 @@ import massmailer.server.MockSmtpServer;
 import massmailer.server.ServerConfig;
 
 import javax.swing.*;
-import javax.swing.border.TitledBorder;
+import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -13,7 +13,7 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
-/** Giao diện điều khiển SMTP Server giả lập. */
+/** Giao diện điều khiển Mock SMTP Server hiện đại. */
 public class ServerGUI extends JFrame {
 
     private final ServerConfig cfg = new ServerConfig();
@@ -29,13 +29,20 @@ public class ServerGUI extends JFrame {
     private final JCheckBox authBox = new JCheckBox("Bắt buộc AUTH");
     private final JTextField userField = new JTextField("test", 8);
     private final JTextField passField = new JTextField("test", 8);
-    private final JCheckBox saveBox = new JCheckBox("Lưu thư (.eml) vào thư mục mailbox/", true);
+    private final JCheckBox saveBox = new JCheckBox("Lưu thư (.eml) vào mailbox/", true);
     private final JCheckBox verboseBox = new JCheckBox("Log chi tiết lệnh SMTP");
 
-    private final JButton startBtn = new JButton("▶ Khởi động Server");
-    private final JButton stopBtn = new JButton("■ Dừng Server");
-    private final JLabel statusLabel = new JLabel("Server chưa chạy");
-    private final JLabel statsLabel = new JLabel(" ");
+    private final Theme.ModernButton startBtn = Theme.successButton("Khởi động Server");
+    private final Theme.ModernButton stopBtn = Theme.dangerButton("Dừng Server");
+    private final Theme.StatusPill statusPill =
+            new Theme.StatusPill("○ Đã dừng", Theme.TEXT_SECONDARY, Theme.NEUTRAL_SOFT);
+
+    private final Theme.KpiCard kpiActive = new Theme.KpiCard("KẾT NỐI ĐANG MỞ", "0", Theme.PRIMARY);
+    private final Theme.KpiCard kpiTotal = new Theme.KpiCard("TỔNG KẾT NỐI", "0", Theme.TEXT_PRIMARY);
+    private final Theme.KpiCard kpiAccepted = new Theme.KpiCard("THƯ ĐÃ NHẬN", "0", Theme.SUCCESS);
+    private final Theme.KpiCard kpiRejected = new Theme.KpiCard("TỪ CHỐI (4xx)", "0", Theme.DANGER);
+    private final Theme.KpiCard kpiBytes = new Theme.KpiCard("DỮ LIỆU NHẬN", "0.0 KB", Theme.WARNING);
+
     private final RateChartPanel chart = new RateChartPanel("Lưu lượng nhận tại Server",
             "Thư nhận (thư/phút)", "Giới hạn (thư/phút)", "Từ chối/giây");
     private final JTextArea logArea = new JTextArea();
@@ -43,68 +50,151 @@ public class ServerGUI extends JFrame {
     private final ArrayDeque<Integer> window = new ArrayDeque<>();
 
     public ServerGUI() {
-        super("Mock SMTP Server - Giả lập máy chủ thư có giới hạn tốc độ");
+        super("Mock SMTP Server — Máy chủ SMTP giả lập có Rate Limit");
+        Theme.applyGlobalDefaults();
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
-        setSize(1050, 760);
+        setSize(1120, 820);
+        setMinimumSize(new Dimension(920, 680));
         setLocationRelativeTo(null);
 
+        for (JSpinner s : new JSpinner[]{portSpin, rateSpin, windowSpin, maxConnSpin, delaySpin}) {
+            Theme.stylePlainIntSpinner(s);
+        }
+        Theme.styleSpinner(failSpin);
+        Theme.styleCombo(modeBox);
+        Theme.styleTextField(userField);
+        Theme.styleTextField(passField);
+        Theme.styleCheckBox(authBox);
+        Theme.styleCheckBox(saveBox);
+        Theme.styleCheckBox(verboseBox);
+
+        startBtn.setIcon(Theme.icon(Theme.Glyph.PLAY, Color.WHITE));
+        startBtn.setIconTextGap(8);
+        stopBtn.setIcon(Theme.icon(Theme.Glyph.STOP, Color.WHITE));
+        stopBtn.setIconTextGap(8);
+
+        // ---- Thanh tiêu đề trên cùng (nền tối hiện đại)
+        JPanel headerBar = new JPanel(new BorderLayout(12, 0));
+        headerBar.setBackground(Theme.BG_SIDEBAR);
+        headerBar.setBorder(new EmptyBorder(14, 20, 14, 20));
+
+        JPanel titleBox = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
+        titleBox.setOpaque(false);
+        JLabel title = new JLabel("Mock SMTP Server");
+        title.setFont(new Font(Theme.FONT_FAMILY, Font.BOLD, 20));
+        title.setForeground(Color.WHITE);
+        titleBox.add(title);
+        titleBox.add(statusPill);
+
+        Theme.ModernButton openBox = Theme.secondaryButton("Mở thư mục mailbox");
+        openBox.addActionListener(e -> openFolder(new File(cfg.mailboxDir)));
+        startBtn.addActionListener(e -> startServer());
+        stopBtn.addActionListener(e -> stopServer());
+
+        JPanel headerActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        headerActions.setOpaque(false);
+        headerActions.add(startBtn);
+        headerActions.add(stopBtn);
+        headerActions.add(openBox);
+
+        headerBar.add(titleBox, BorderLayout.WEST);
+        headerBar.add(headerActions, BorderLayout.EAST);
+
+        // ---- Hàng 5 thẻ KPI
+        JPanel kpiRow = new JPanel(new GridLayout(1, 5, 10, 0));
+        kpiRow.setOpaque(false);
+        kpiRow.add(kpiActive);
+        kpiRow.add(kpiTotal);
+        kpiRow.add(kpiAccepted);
+        kpiRow.add(kpiRejected);
+        kpiRow.add(kpiBytes);
+
+        // ---- Thẻ cấu hình
         JPanel form = new JPanel(new GridBagLayout());
-        form.setBorder(new TitledBorder("Cấu hình (thay đổi được khi đang chạy, trừ cổng)"));
+        form.setOpaque(false);
         int r = 0;
         cell(form, r, 0, "Cổng lắng nghe:", portSpin);
-        cell(form, r++, 1, "Kết nối đồng thời tối đa:", maxConnSpin);
-        cell(form, r, 0, "Giới hạn (thư/phút/IP, 0=tắt):", rateSpin);
-        cell(form, r++, 1, "Cửa sổ đo (giây):", windowSpin);
-        cell(form, r, 0, "Khi vượt giới hạn:", modeBox);
-        cell(form, r++, 1, "Lỗi ngẫu nhiên 451 (%):", failSpin);
+        cell(form, r, 1, "Giới hạn (thư/phút/IP, 0=tắt):", rateSpin);
+        cell(form, r++, 2, "Cửa sổ đo (giây):", windowSpin);
+
+        cell(form, r, 0, "Kết nối đồng thời tối đa:", maxConnSpin);
+        cell(form, r, 1, "Khi vượt giới hạn:", modeBox);
+        cell(form, r++, 2, "Lỗi ngẫu nhiên 451 (%):", failSpin);
+
         cell(form, r, 0, "Độ trễ xử lý DATA (ms):", delaySpin);
-        JPanel authRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+
+        JPanel authRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        authRow.setOpaque(false);
         authRow.add(authBox);
         authRow.add(new JLabel("User:"));
         authRow.add(userField);
         authRow.add(new JLabel("Pass:"));
         authRow.add(passField);
-        cell(form, r++, 1, "Xác thực:", authRow);
-        JPanel opts = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
-        opts.add(saveBox);
-        opts.add(verboseBox);
-        cell(form, r++, 0, "Tùy chọn:", opts);
+        GridBagConstraints gAuth = new GridBagConstraints();
+        gAuth.gridx = 2;
+        gAuth.gridy = r;
+        gAuth.gridwidth = 4;
+        gAuth.insets = new Insets(4, 10, 4, 4);
+        gAuth.anchor = GridBagConstraints.WEST;
+        form.add(authRow, gAuth);
+        r++;
 
-        JButton openBox = new JButton("Mở thư mục mailbox");
-        JButton clearLog = new JButton("Xóa log");
-        openBox.addActionListener(e -> openFolder(new File(cfg.mailboxDir)));
+        JPanel optsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 0));
+        optsRow.setOpaque(false);
+        optsRow.add(saveBox);
+        optsRow.add(verboseBox);
+        GridBagConstraints gOpt = new GridBagConstraints();
+        gOpt.gridx = 0;
+        gOpt.gridy = r;
+        gOpt.gridwidth = 6;
+        gOpt.insets = new Insets(4, 4, 2, 4);
+        gOpt.anchor = GridBagConstraints.WEST;
+        form.add(optsRow, gOpt);
+
+        Theme.CardPanel configCard = Theme.titledCard("Cấu hình máy chủ & giả lập nghẽn mạng",
+                "Có thể thay đổi trực tiếp khi Server đang chạy (trừ cổng lắng nghe)", form);
+
+        // ---- Biểu đồ + Nhật ký console tối màu
+        Theme.styleConsole(logArea);
+        Theme.ModernButton clearLog = Theme.secondaryButton("Xóa log");
         clearLog.addActionListener(e -> logArea.setText(""));
-        startBtn.addActionListener(e -> startServer());
-        stopBtn.addActionListener(e -> stopServer());
-        startBtn.setFont(startBtn.getFont().deriveFont(Font.BOLD, 14f));
 
-        JPanel buttons = new JPanel(new GridLayout(4, 1, 4, 4));
-        buttons.add(startBtn);
-        buttons.add(stopBtn);
-        buttons.add(openBox);
-        buttons.add(clearLog);
+        JPanel logHeader = new JPanel(new BorderLayout());
+        logHeader.setOpaque(false);
+        JLabel logTitle = new JLabel("Nhật ký kết nối & lưu lượng SMTP");
+        logTitle.setFont(Theme.FONT_SECTION);
+        logTitle.setForeground(Theme.TEXT_PRIMARY);
+        logHeader.add(logTitle, BorderLayout.WEST);
+        logHeader.add(clearLog, BorderLayout.EAST);
 
-        statusLabel.setFont(statusLabel.getFont().deriveFont(Font.BOLD, 14f));
-        JPanel status = new JPanel(new GridLayout(2, 1));
-        status.add(statusLabel);
-        status.add(statsLabel);
-        status.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+        Theme.CardPanel logCard = new Theme.CardPanel(12, new BorderLayout(0, 8));
+        logCard.setBorder(new EmptyBorder(10, 14, 12, 14));
+        logCard.add(logHeader, BorderLayout.NORTH);
+        logCard.add(Theme.cleanScroll(logArea), BorderLayout.CENTER);
 
-        JPanel north = new JPanel(new BorderLayout(6, 6));
-        north.add(form, BorderLayout.CENTER);
-        north.add(buttons, BorderLayout.EAST);
-        north.add(status, BorderLayout.SOUTH);
+        chart.setMinimumSize(new Dimension(400, 185));
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, chart, logCard);
+        split.setResizeWeight(0.45);
+        split.setDividerLocation(200);
+        split.setDividerSize(10);
+        split.setOpaque(false);
+        split.setBorder(null);
 
-        logArea.setEditable(false);
-        logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, chart, new JScrollPane(logArea));
-        split.setResizeWeight(0.4);
+        JPanel topStack = new JPanel(new BorderLayout(0, 12));
+        topStack.setOpaque(false);
+        topStack.add(kpiRow, BorderLayout.NORTH);
+        topStack.add(configCard, BorderLayout.CENTER);
 
-        JPanel root = new JPanel(new BorderLayout(6, 6));
-        root.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
-        root.add(north, BorderLayout.NORTH);
-        root.add(split, BorderLayout.CENTER);
-        add(root);
+        JPanel body = new JPanel(new BorderLayout(0, 12));
+        body.setBackground(Theme.BG_CANVAS);
+        body.setBorder(new EmptyBorder(14, 18, 16, 18));
+        body.add(topStack, BorderLayout.NORTH);
+        body.add(split, BorderLayout.CENTER);
+
+        JPanel root = new JPanel(new BorderLayout());
+        root.add(headerBar, BorderLayout.NORTH);
+        root.add(body, BorderLayout.CENTER);
+        setContentPane(root);
 
         // áp dụng cấu hình ngay khi thay đổi
         for (JSpinner s : new JSpinner[]{rateSpin, windowSpin, maxConnSpin, failSpin, delaySpin}) {
@@ -153,7 +243,7 @@ public class ServerGUI extends JFrame {
         } catch (IOException ex) {
             server = null;
             JOptionPane.showMessageDialog(this, "Không mở được cổng " + cfg.port + ": " + ex.getMessage(),
-                    "Lỗi", JOptionPane.ERROR_MESSAGE);
+                    "Lỗi khởi động", JOptionPane.ERROR_MESSAGE);
         }
         updateButtons();
     }
@@ -170,8 +260,11 @@ public class ServerGUI extends JFrame {
         startBtn.setEnabled(!running);
         stopBtn.setEnabled(running);
         portSpin.setEnabled(!running);
-        statusLabel.setText(running ? "● Đang chạy tại cổng " + cfg.port : "○ Server đã dừng");
-        statusLabel.setForeground(running ? new Color(46, 125, 50) : Color.GRAY);
+        if (running) {
+            statusPill.setStatus("● Đang chạy tại cổng " + cfg.port, Theme.SUCCESS_HOVER, Theme.SUCCESS_SOFT);
+        } else {
+            statusPill.setStatus("○ Server đã dừng", Theme.TEXT_SECONDARY, Theme.NEUTRAL_SOFT);
+        }
     }
 
     private void flushLogs() {
@@ -206,10 +299,19 @@ public class ServerGUI extends JFrame {
         for (int v : window) {
             sum += v;
         }
-        chart.addSample(sum * 60.0 / window.size(), cfg.ratePerMinute, rej);
-        statsLabel.setText(String.format("Kết nối đang mở: %d | Tổng kết nối: %d | Thư đã nhận: %d | Lượt từ chối (4xx): %d | Dữ liệu: %.1f KB",
-                s.getActiveConnections(), s.getTotalConnections(), s.getAcceptedMessages(),
-                s.getRejectedRequests(), s.getBytesReceived() / 1024.0));
+        double rpm = sum * 60.0 / window.size();
+        chart.addSample(rpm, cfg.ratePerMinute, rej);
+
+        kpiActive.setValue(String.valueOf(s.getActiveConnections()));
+        kpiActive.setSubtext("Tối đa: " + cfg.maxConnections + " kết nối");
+        kpiTotal.setValue(String.valueOf(s.getTotalConnections()));
+        kpiTotal.setSubtext("Phiên TCP đã nhận");
+        kpiAccepted.setValue(String.valueOf(s.getAcceptedMessages()));
+        kpiAccepted.setSubtext(String.format("Tốc độ: %.0f thư/phút", rpm));
+        kpiRejected.setValue(String.valueOf(s.getRejectedRequests()));
+        kpiRejected.setSubtext("Mã 421 / 450 / 451");
+        kpiBytes.setValue(String.format("%.1f KB", s.getBytesReceived() / 1024.0));
+        kpiBytes.setSubtext(cfg.saveMessages ? "Đang lưu .eml" : "Không lưu .eml");
     }
 
     private void openFolder(File dir) {
@@ -225,13 +327,17 @@ public class ServerGUI extends JFrame {
         GridBagConstraints l = new GridBagConstraints();
         l.gridx = col * 2;
         l.gridy = row;
-        l.insets = new Insets(3, 6, 3, 4);
+        l.insets = new Insets(4, col == 0 ? 4 : 12, 4, 6);
         l.anchor = GridBagConstraints.EAST;
-        p.add(new JLabel(label), l);
+        JLabel lbl = new JLabel(label);
+        lbl.setFont(Theme.FONT_SMALL_BOLD);
+        lbl.setForeground(Theme.TEXT_SECONDARY);
+        p.add(lbl, l);
+
         GridBagConstraints c = new GridBagConstraints();
         c.gridx = col * 2 + 1;
         c.gridy = row;
-        c.insets = new Insets(3, 4, 3, 6);
+        c.insets = new Insets(4, 0, 4, 4);
         c.fill = GridBagConstraints.HORIZONTAL;
         c.weightx = 1;
         p.add(comp, c);
